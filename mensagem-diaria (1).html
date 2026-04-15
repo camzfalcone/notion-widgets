@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mensagem do Dia</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Cinzel:wght@400&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    background: #f0f4f5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    padding: 1.5rem;
+  }
+
+  .card {
+    background: #f0f4f5;
+    border: 1px solid #c8dde3;
+    border-radius: 12px;
+    padding: 2rem 2.25rem;
+    max-width: 520px;
+    width: 100%;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #c8855a, transparent);
+  }
+
+  .ornament {
+    font-family: 'Cinzel', serif;
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    color: #b5724a;
+    text-transform: uppercase;
+    margin-bottom: 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .ornament::before,
+  .ornament::after {
+    content: '✦';
+    font-size: 8px;
+    color: #c8855a;
+  }
+
+  .message {
+    font-size: 17px;
+    font-weight: 300;
+    line-height: 1.85;
+    color: #1a3540;
+    font-style: italic;
+    min-height: 60px;
+    transition: opacity 0.6s ease;
+  }
+
+  .message.loading {
+    color: #c8855a;
+    font-size: 14px;
+    font-style: normal;
+    letter-spacing: 0.05em;
+  }
+
+  .author {
+    margin-top: 1.1rem;
+    font-family: 'Cinzel', serif;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    color: #b5724a;
+    text-transform: uppercase;
+    min-height: 16px;
+    transition: opacity 0.6s ease;
+  }
+
+  .date-label {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid #c8dde3;
+    font-family: 'Cinzel', serif;
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    color: #c8855a;
+    text-transform: uppercase;
+  }
+
+  .fade-out { opacity: 0; }
+  .fade-in { opacity: 1; }
+
+  .retry-btn {
+    margin-top: 0.75rem;
+    background: none;
+    border: 1px solid #c8855a;
+    color: #b5724a;
+    padding: 4px 14px;
+    border-radius: 20px;
+    font-family: 'Cinzel', serif;
+    font-size: 9px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    cursor: pointer;
+    display: none;
+  }
+
+  .retry-btn:hover { background: #e4eff2; }
+  .retry-btn.visible { display: inline-block; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="ornament">Mensagem do Dia</div>
+  <p class="message loading" id="message">Buscando sua mensagem...</p>
+  <p class="author" id="author"></p>
+  <p class="date-label" id="date-label"></p>
+  <button class="retry-btn" id="retry-btn" onclick="loadMessage(true)">Tentar novamente</button>
+</div>
+
+<script>
+  const CACHE_KEY = 'mensagem_diaria';
+
+  function getDateStr() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  }
+
+  function formatDateDisplay(dateStr) {
+    const [y, m, d] = dateStr.split('-');
+    const months = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+    return `${parseInt(d)} de ${months[parseInt(m)-1]} de ${y}`;
+  }
+
+  function setMessage(text, author) {
+    const msgEl = document.getElementById('message');
+    const authEl = document.getElementById('author');
+    msgEl.classList.add('fade-out');
+    setTimeout(() => {
+      msgEl.textContent = text;
+      msgEl.classList.remove('loading', 'fade-out');
+      authEl.textContent = author || '';
+      msgEl.classList.add('fade-in');
+    }, 300);
+  }
+
+  function parseResponse(raw) {
+    const lines = raw.trim().split('\n').filter(l => l.trim());
+    let msg = raw.trim();
+    let author = '';
+    const lastLine = lines[lines.length - 1];
+    if (lastLine && (lastLine.startsWith('—') || lastLine.startsWith('-') || lastLine.startsWith('–'))) {
+      author = lastLine.replace(/^[—\-–]\s*/, '').trim();
+      msg = lines.slice(0, -1).join(' ').replace(/^[""]|[""]$/g, '').trim();
+    } else {
+      msg = raw.trim().replace(/^[""]|[""]$/g, '').trim();
+    }
+    return { msg, author };
+  }
+
+  async function loadMessage(force = false) {
+    const today = getDateStr();
+    document.getElementById('date-label').textContent = formatDateDisplay(today);
+    document.getElementById('retry-btn').classList.remove('visible');
+
+    if (!force) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+        if (cached.date === today && cached.msg) {
+          setMessage(cached.msg, cached.author);
+          return;
+        }
+      } catch(e) {}
+    }
+
+    document.getElementById('message').textContent = 'Buscando sua mensagem...';
+    document.getElementById('message').classList.add('loading');
+    document.getElementById('author').textContent = '';
+
+    const prompt = `Hoje é ${today}. Gere UMA mensagem reflexiva e inspiradora para começar o dia. A mensagem deve ser de natureza espiritual, estoica, motivacional ou religiosa — varie a categoria baseado no dia do mês (dias ímpares: estoica ou filosófica; dias pares: espiritual ou religiosa; múltiplos de 5: motivacional pura). Deve ser curta (máximo 3 linhas), profunda e acolhedora. Quando for uma citação de autor conhecido, inclua a atribuição na última linha precedida de "—". Responda APENAS com a mensagem e a atribuição (se houver), sem explicações, sem aspas externas, sem introdução.`;
+
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 200,
+          messages: [{ role: 'user', content: prompt }]
+        })
+      });
+
+      if (!res.ok) throw new Error('API error');
+      const data = await res.json();
+      const raw = data.content?.[0]?.text || '';
+      const { msg, author } = parseResponse(raw);
+
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ date: today, msg, author }));
+      } catch(e) {}
+
+      setMessage(msg, author);
+    } catch(err) {
+      document.getElementById('message').textContent = 'Não foi possível carregar a mensagem.';
+      document.getElementById('message').classList.remove('loading');
+      document.getElementById('retry-btn').classList.add('visible');
+    }
+  }
+
+  loadMessage();
+</script>
+</body>
+</html>
